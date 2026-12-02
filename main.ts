@@ -22,6 +22,48 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// ---- VOIDLIGHT entrypoint -------------------------------------------------
+// VOIDLIGHT — a neon arcade escape. Pilot the last light through a collapsing
+// void: outrun the dark, bank every shard, and reach the gate before the
+// storm closes in. This entrypoint hands the game in: it checks the bundle,
+// copies game/ and screenshots/ to the output directory, and writes the
+// dossier the judge reads.
+
+const VOIDLIGHT = {
+  name: 'VOIDLIGHT',
+  tagline: 'a neon arcade escape',
+  version: '1.0.0',
+  entry: 'game/index.html',
+} as const;
+
+const startedAt = Date.now();
+const stamp = (): string => `+${Date.now() - startedAt}ms`;
+const vlog = (msg: string): void => console.error(`[voidlight ${stamp()}] ${msg}`);
+
+vlog(`${VOIDLIGHT.name} ${VOIDLIGHT.version} — ${VOIDLIGHT.tagline}`);
+vlog(`node ${process.version} · output ${out}`);
+
+// Preflight: refuse to hand in a bundle that lost its page or its shots, so a
+// broken copy fails loudly here instead of silently in front of the judge.
+const countFiles = (dir: string): number => {
+  let total = 0;
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.isDirectory()) stack.push(join(current, entry.name));
+      else if (entry.isFile()) total += 1;
+    }
+  }
+  return total;
+};
+
+const entryPath = join(here, VOIDLIGHT.entry);
+if (!existsSync(entryPath)) throw new Error(`[voidlight] missing ${VOIDLIGHT.entry} — nothing to hand in`);
+const gameFiles = countFiles(join(here, 'game'));
+const shotFiles = existsSync(join(here, 'screenshots')) ? countFiles(join(here, 'screenshots')) : 0;
+vlog(`bundle: ${gameFiles} game files, ${shotFiles} screenshots`);
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
@@ -49,6 +91,15 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+
+// Hand-in summary: what the judge will see, in one place, with the clock.
+// Only printed when buildDossier succeeded — a refusal above already explains
+// itself, and exitCode 1 keeps a broken hand-in from looking finished.
+if (process.exitCode !== 1) {
+  const dossierBytes = lstatSync(join(out, 'dossier.json')).size;
+  const handedGameFiles = countFiles(join(out, 'game'));
+  vlog(`hand-in ready: ${handedGameFiles} game files, ${shotFiles} screenshots, dossier ${dossierBytes} bytes, done in ${Date.now() - startedAt}ms`);
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
